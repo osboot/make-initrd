@@ -1,7 +1,7 @@
 #
 # Automatically generated make config: don't edit
 # Busybox version: 1.37.0
-# Wed Nov 25 10:50:34 2026
+# Wed Dec  2 12:39:16 2026
 #
 CONFIG_HAVE_DOT_CONFIG=y
 
@@ -1136,8 +1136,8 @@ CONFIG_SH_IS_NONE=y
 # CONFIG_BASH_IS_ASH is not set
 # CONFIG_BASH_IS_HUSH is not set
 CONFIG_BASH_IS_NONE=y
-# CONFIG_SHELL_ASH is not set
-# CONFIG_ASH is not set
+CONFIG_SHELL_ASH=y
+CONFIG_ASH=y
 # CONFIG_ASH_OPTIMIZE_FOR_SIZE is not set
 # CONFIG_ASH_INTERNAL_GLOB is not set
 # CONFIG_ASH_BASH_COMPAT is not set
