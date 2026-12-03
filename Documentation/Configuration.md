@@ -55,6 +55,9 @@ can be found [here](GuessConfiguration.md).
   The `PATH` will be set to `/sbin:/usr/sbin:/usr/local/sbin:/bin:/usr/bin:/usr/local/bin`.
   The reason for this is that such a path is used in the initrd image.
 - **PUT_DIRS** - The variable lists directories to be copied into the image.
+- **INITRD_MOUNTS**, **RD_MNT_\*_\<name\>** - Variables declaring initramfs
+  virtual filesystem mounts generated into `/etc/initrd/fstab.d/00-runtime.conf`.
+  See [InitramfsMounts.md](InitramfsMounts.md) for the full API.
 
 ### Features Settings
 

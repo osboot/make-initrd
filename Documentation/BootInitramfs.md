@@ -48,3 +48,4 @@ them the meanings described here. The initramfs uses following run levels:
 
 - The article about [boot parameters](BootParameters.md).
 - About [initramfs services](InitramfsServices.md).
+- About [initramfs mounts](InitramfsMounts.md).
