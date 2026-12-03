@@ -1,0 +1,18 @@
+=== initrd_mount_all (auto mounts dev, run, sys, dev/pts; skips noauto shm & missing nofail efivars) ===
+=== initrd_mount /sys/firmware/efi/efivars (modprobe + nofail on missing dir) ===
+=== initrd_mount /dev/shm (on-demand noauto + idempotent) ===
+=== initrd_export_mounts with noexport /dev/pts and /dev/shm ===
+=== initrd_export_mounts with export /dev/pts and EXPORT_FS ===
+mount -t tmpfs -o mode=755,size=5m udevfs TMPDIR/dev
+mount -t tmpfs -o mode=755 runfs TMPDIR/run
+mount -t sysfs -o nodev,noexec,nosuid sysfs TMPDIR/sys
+mount -t devpts -o rw,nosuid,noexec,relatime,gid=42,mode=620,ptmxmode=000 devpts TMPDIR/dev/pts
+modprobe -q fs-efivarfs
+mount -t tmpfs -o rw,nosuid,nodev shmfs TMPDIR/dev/shm
+umount TMPDIR/dev/shm
+umount TMPDIR/dev/pts
+mount --move TMPDIR/dev TMPDIR/rootTMPDIR/dev
+mount --move TMPDIR/run TMPDIR/rootTMPDIR/run
+mount --move TMPDIR/custom TMPDIR/rootTMPDIR/custom
+mount --move TMPDIR/dev TMPDIR/rootTMPDIR/dev
+rc=0

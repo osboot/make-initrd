@@ -1,0 +1,101 @@
+#!/bin/bash -efu
+
+tmpdir="$(mktemp -d)"
+trap 'rm -rf -- "$tmpdir"' EXIT
+
+mkdir -p "$tmpdir/bin" "$tmpdir/root$tmpdir/dev" "$tmpdir/root$tmpdir/run" "$tmpdir/root$tmpdir/custom"
+: > "$tmpdir/mounted"
+: > "$tmpdir/calls.log"
+
+cat > "$tmpdir/bin/mountpoint" <<'EOF'
+#!/bin/bash -eu
+[ "$1" = '-q' ] && shift
+grep -Fxq -- "$1" "$MOCK_MOUNTED"
+EOF
+
+cat > "$tmpdir/bin/modprobe" <<'EOF'
+#!/bin/bash -eu
+printf 'modprobe %s\n' "$*" >> "$MOCK_LOG"
+exit 0
+EOF
+
+cat > "$tmpdir/bin/mount" <<'EOF'
+#!/bin/bash -eu
+printf 'mount %s\n' "$*" >> "$MOCK_LOG"
+if [ "$1" = '--move' ]; then
+	src="$2" dst="$3"
+	awk -v s="$src" -v d="$dst" '
+		$0 == s { print d; next }
+		index($0, s "/") == 1 { print d substr($0, length(s) + 1); next }
+		{ print }
+	' "$MOCK_MOUNTED" > "$MOCK_MOUNTED.tmp"
+	mv -f -- "$MOCK_MOUNTED.tmp" "$MOCK_MOUNTED"
+else
+	target="${!#}"
+	printf '%s\n' "$target" >> "$MOCK_MOUNTED"
+fi
+EOF
+
+cat > "$tmpdir/bin/umount" <<'EOF'
+#!/bin/bash -eu
+printf 'umount %s\n' "$*" >> "$MOCK_LOG"
+target="${!#}"
+grep -Fxv -- "$target" "$MOCK_MOUNTED" > "$MOCK_MOUNTED.tmp" ||:
+mv -f -- "$MOCK_MOUNTED.tmp" "$MOCK_MOUNTED"
+EOF
+
+chmod +x "$tmpdir/bin/"{mountpoint,modprobe,mount,umount}
+
+export MOCK_MOUNTED="$tmpdir/mounted"
+export MOCK_LOG="$tmpdir/calls.log"
+export PATH="$tmpdir/bin:$PATH"
+
+export PROC_FILESYSTEMS="$tmpdir/filesystems"
+export INITRD_FSTAB="$tmpdir/initrd.fstab"
+
+cat > "$PROC_FILESYSTEMS" <<'EOF'
+nodev	sysfs
+nodev	tmpfs
+nodev	devpts
+EOF
+
+mkdir -p "$tmpdir/dev" "$tmpdir/run" "$tmpdir/sys"
+
+. "$PWD/features/runtime/data/bin/mount-sh-functions"
+
+cat > "$INITRD_FSTAB" <<EOF
+udevfs $tmpdir/dev devtmpfs mode=755,size=5m,x-initrd.fallback=tmpfs,x-initrd.export 0 0
+runfs $tmpdir/run tmpfs mode=755,x-initrd.export 0 0
+sysfs $tmpdir/sys sysfs nodev,noexec,nosuid,x-initrd.noexport 0 0
+efivarfs $tmpdir/sys/firmware/efi/efivars efivarfs rw,nosuid,nodev,noexec,relatime,nofail,x-initrd.modprobe=fs-efivarfs,x-initrd.noexport 0 0
+devpts $tmpdir/dev/pts devpts rw,nosuid,noexec,relatime,gid=42,mode=620,ptmxmode=000,x-initrd.mkdir=0755,x-initrd.noexport 0 0
+shmfs $tmpdir/dev/shm tmpfs rw,nosuid,nodev,noauto,x-initrd.mkdir=1777,x-initrd.noexport 0 0
+EOF
+
+echo "=== initrd_mount_all (auto mounts dev, run, sys, dev/pts; skips noauto shm & missing nofail efivars) ==="
+# shellcheck disable=SC2119
+initrd_mount_all
+[ -d "$tmpdir/dev/pts" ] || { echo "ERROR: /dev/pts not created on mount_all"; exit 1; }
+[ ! -d "$tmpdir/dev/shm" ] || { echo "ERROR: noauto /dev/shm created on mount_all"; exit 1; }
+
+echo "=== initrd_mount /sys/firmware/efi/efivars (modprobe + nofail on missing dir) ==="
+initrd_mount "$tmpdir/sys/firmware/efi/efivars"
+
+echo "=== initrd_mount /dev/shm (on-demand noauto + idempotent) ==="
+initrd_mount "$tmpdir/dev/shm"
+initrd_mount "$tmpdir/dev/shm"
+
+echo "=== initrd_export_mounts with noexport /dev/pts and /dev/shm ==="
+initrd_export_mounts "$tmpdir/root"
+
+echo "=== initrd_export_mounts with export /dev/pts and EXPORT_FS ==="
+: > "$tmpdir/mounted"
+cat > "$INITRD_FSTAB" <<EOF
+udevfs $tmpdir/dev devtmpfs mode=755,x-initrd.export 0 0
+devpts $tmpdir/dev/pts devpts gid=42,mode=620,x-initrd.mkdir=0755,x-initrd.export 0 0
+EOF
+mkdir -p "$tmpdir/custom"
+printf '%s\n' "$tmpdir/dev" "$tmpdir/dev/pts" "$tmpdir/custom" > "$tmpdir/mounted"
+EXPORT_FS="${tmpdir#/}/custom" initrd_export_mounts "$tmpdir/root"
+
+sed "s#$tmpdir#TMPDIR#g" "$MOCK_LOG"
