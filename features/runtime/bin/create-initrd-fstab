@@ -1,0 +1,204 @@
+#!/bin/bash -efu
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+. sh-functions
+. shell-getopt
+. shell-var
+
+export LIBMOUNT_FSTAB="${FSTAB:-${SYSCONFDIR:-/etc}/fstab}"
+export LIBMOUNT_MTAB="${PROC_MOUNTS:-${PROCFS_PATH:-/proc}/mounts}"
+
+OUTFILE="$ROOTDIR/etc/initrd/fstab.d/00-runtime.conf"
+
+get_group_gid()
+{
+	local gid
+	gid="$(getent group "$1" 2>/dev/null | cut -d: -f3)" ||
+		return 1
+	case "$gid" in
+		''|*[!0-9]*)
+			return 1
+			;;
+	esac
+	printf '%s\n' "$gid"
+}
+
+filter_host_opts()
+{
+	local opts="$1"
+	local OPTIND=1 __getsubopt_arguments='' OPTOPT='' OPTARG='' OPTTYP='' OPTUKN=''
+	local GETOPT_ALLOW_UNKNOWN=1 OPTERR=
+	local out='' u
+
+	[ -n "$opts" ] ||
+		return 0
+
+	while getsubopt \
+		'auto noauto nofail x-initrd.optional x-initrd.mkdir. x-initrd.modprobe: x-initrd.fallback: x-initrd.export x-initrd.noexport' \
+		"$opts"
+	do
+		if [ "$OPTOPT" = '?' ]; then
+			eval "set -- $OPTUKN"
+			for u; do
+				u="${u#--}"
+				out="${out:+$out,}$u"
+			done
+			OPTUKN=''
+		fi
+	done
+
+	printf '%s\n' "$out"
+}
+
+normalize_devpts_opts()
+{
+	local opts="$1"
+	local OPTIND=1 __getsubopt_arguments='' OPTOPT='' OPTARG='' OPTTYP='' OPTUKN=''
+	local GETOPT_ALLOW_UNKNOWN=1 OPTERR=
+	local out='' u num_gid
+
+	[ -n "$opts" ] ||
+		return 0
+
+	while getsubopt 'gid:' "$opts"; do
+		case "$OPTOPT" in
+			'?')
+				eval "set -- $OPTUKN"
+				for u; do
+					u="${u#--}"
+					out="${out:+$out,}$u"
+				done
+				OPTUKN=''
+				;;
+			gid)
+				case "$OPTARG" in
+					'')
+						continue
+						;;
+					*[!0-9]*)
+						if num_gid="$(get_group_gid "$OPTARG")"; then
+							out="${out:+$out,}gid=$num_gid"
+						else
+							message "warning: unknown group '$OPTARG' in devpts mount options"
+						fi
+						;;
+					*)
+						out="${out:+$out,}gid=$OPTARG"
+						;;
+				esac
+				;;
+		esac
+	done
+
+	printf '%s\n' "$out"
+}
+
+resolve_devpts_opts()
+{
+	local out tty_gid
+
+	out="$(sys_findmnt -s -f -n -o OPTIONS --mountpoint /dev/pts 2>/dev/null ||:)"
+	out="$(filter_host_opts "$out")"
+	out="$(normalize_devpts_opts "$out")"
+
+	if [ -n "$out" ]; then
+		printf '%s\n' "$out"
+		return 0
+	fi
+
+	tty_gid="$(get_group_gid tty ||:)"
+	printf 'rw,nosuid,noexec,relatime,mode=620,ptmxmode=000%s\n' \
+		"${tty_gid:+,gid=$tty_gid}"
+}
+
+resolve_devshm_opts()
+{
+	local out
+
+	out="$(sys_findmnt -s -f -n -o OPTIONS --mountpoint /dev/shm 2>/dev/null ||:)"
+	out="$(filter_host_opts "$out")"
+
+	if [ -n "$out" ]; then
+		printf '%s\n' "$out"
+		return 0
+	fi
+
+	printf '%s\n' 'rw,nosuid,nodev'
+}
+
+finalize_opts()
+{
+	local opts="$1" mkdir_opt="$2" export_opt="$3"
+	local OPTIND=1 __getsubopt_arguments='' OPTOPT='' OPTARG='' OPTTYP='' OPTUKN=''
+	local GETOPT_ALLOW_UNKNOWN=1 OPTERR=
+	local has_mkdir='' has_export=''
+
+	while getsubopt 'x-initrd.mkdir. x-initrd.export x-initrd.noexport' "$opts"; do
+		case "$OPTOPT" in
+			x-initrd.mkdir)
+				has_mkdir=1
+				;;
+			x-initrd.export|x-initrd.noexport)
+				has_export=1
+				;;
+		esac
+	done
+
+	if [ -z "$has_mkdir" ] && [ -n "$mkdir_opt" ]; then
+		if shell_var_is_yes "$mkdir_opt"; then
+			opts="${opts:+$opts,}x-initrd.mkdir"
+		elif ! shell_var_is_no "$mkdir_opt"; then
+			opts="${opts:+$opts,}x-initrd.mkdir=$mkdir_opt"
+		fi
+	fi
+
+	if [ -z "$has_export" ]; then
+		if [ -n "$export_opt" ] && shell_var_is_yes "$export_opt"; then
+			opts="${opts:+$opts,}x-initrd.export"
+		else
+			opts="${opts:+$opts,}x-initrd.noexport"
+		fi
+	fi
+
+	printf '%s\n' "${opts:-defaults}"
+}
+
+mkdir -p -- "${OUTFILE%/*}"
+: > "$OUTFILE"
+
+seen=()
+for name in ${INITRD_MOUNTS-}; do
+	case "$name" in
+		*[!A-Za-z0-9_]*)
+			fatal "Invalid mount name '$name' in INITRD_MOUNTS"
+			;;
+	esac
+
+	if in_list "$name" ${seen[@]+"${seen[@]}"}; then
+		continue
+	fi
+	seen+=("$name")
+
+	eval "source=\"\${RD_MNT_SOURCE_${name}-}\""
+	eval "target=\"\${RD_MNT_TARGET_${name}-}\""
+	eval "fstype=\"\${RD_MNT_FSTYPE_${name}-}\""
+	eval "opts=\"\${RD_MNT_OPTIONS_${name}-}\""
+	eval "mkdir_opt=\"\${RD_MNT_MKDIR_${name}-}\""
+	eval "export_opt=\"\${RD_MNT_EXPORT_${name}-}\""
+
+	[ -n "$source" ] && [ -n "$target" ] && [ -n "$fstype" ] ||
+		fatal "Mount '$name' requires RD_MNT_SOURCE_$name, RD_MNT_TARGET_$name, and RD_MNT_FSTYPE_$name"
+
+	if [ -z "$opts" ]; then
+		case "$target" in
+			/dev/pts) opts="$(resolve_devpts_opts)" ;;
+			/dev/shm) opts="$(resolve_devshm_opts)" ;;
+		esac
+	elif [ "$fstype" = 'devpts' ]; then
+		opts="$(normalize_devpts_opts "$opts")"
+	fi
+
+	opts="$(finalize_opts "$opts" "$mkdir_opt" "$export_opt")"
+
+	printf '%s %s %s %s 0 0\n' "$source" "$target" "$fstype" "$opts" >> "$OUTFILE"
+done

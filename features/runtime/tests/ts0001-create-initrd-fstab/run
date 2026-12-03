@@ -1,0 +1,93 @@
+#!/bin/bash -efu
+
+tmpdir="$(mktemp -d)"
+trap 'rm -rf -- "$tmpdir"' EXIT
+
+mkdir -p "$tmpdir/bin" "$tmpdir/etc" "$tmpdir/proc" "$tmpdir/img"
+
+cat > "$tmpdir/bin/getent" <<'EOF'
+#!/bin/bash -eu
+[ "$1" = 'group' ] && [ "$2" = 'tty' ] && printf 'tty:x:42:\n'
+EOF
+chmod +x "$tmpdir/bin/getent"
+
+export PATH="$tmpdir/bin:$PATH"
+export FSTAB="$tmpdir/etc/fstab"
+export PROC_MOUNTS="$tmpdir/proc/mounts"
+export ROOTDIR="$tmpdir/img"
+
+: > "$PROC_MOUNTS"
+cat > "$FSTAB" <<'EOF'
+/dev/sda1 / ext4 defaults 0 1
+EOF
+
+run_mk_case()
+{
+	local title="$1" user_mk="$2"
+	shift 2
+
+	cat > "$tmpdir/Makefile" <<EOF
+.EXPORT_ALL_VARIABLES:
+INITRD_MOUNTS ?=
+EOF
+	[ -z "$user_mk" ] || printf 'include %s\n' "$user_mk" >> "$tmpdir/Makefile"
+	printf 'include %s\n' "$PWD/features/runtime/config.mk" >> "$tmpdir/Makefile"
+	for inc in "$@"; do
+		printf 'include %s\n' "$inc" >> "$tmpdir/Makefile"
+	done
+	cat >> "$tmpdir/Makefile" <<EOF
+all:
+	@$PWD/features/runtime/bin/create-initrd-fstab
+EOF
+
+	echo "=== $title ==="
+	make --no-print-directory -C "$tmpdir"
+	cat "$ROOTDIR/etc/initrd/fstab.d/00-runtime.conf"
+}
+
+cat > "$tmpdir/runtime.mk" <<'EOF'
+INITRD_MOUNTS += dev run sys efivars
+EOF
+
+cat > "$tmpdir/dropbear.mk" <<'EOF'
+INITRD_MOUNTS += devpts
+EOF
+
+cat > "$tmpdir/plymouth.mk" <<'EOF'
+INITRD_MOUNTS += devpts
+RD_MNT_EXPORT_devpts ?= yes
+EOF
+
+cat > "$tmpdir/user.mk" <<'EOF'
+RD_MNT_OPTIONS_devpts = gid=7,mode=620,ptmxmode=000
+RD_MNT_EXPORT_devpts = no
+RD_MNT_SOURCE_custom = customfs
+RD_MNT_TARGET_custom = /custom
+RD_MNT_FSTYPE_custom = tmpfs
+RD_MNT_OPTIONS_custom = size=2m
+RD_MNT_MKDIR_custom = 0750
+INITRD_MOUNTS += custom
+EOF
+
+run_mk_case "default runtime mounts" "" \
+	"$tmpdir/runtime.mk"
+
+run_mk_case "dropbear only (synthesized tty gid=42, noexport)" "" \
+	"$tmpdir/dropbear.mk"
+
+run_mk_case "dropbear + plymouth (export)" "" \
+	"$tmpdir/dropbear.mk" \
+	"$tmpdir/plymouth.mk"
+
+cat > "$FSTAB" <<'EOF'
+/dev/sda1 / ext4 defaults 0 1
+devpts /dev/pts devpts gid=tty,mode=600,noauto 0 0
+EOF
+
+run_mk_case "host fstab devpts with symbolic gid=tty" "" \
+	"$tmpdir/plymouth.mk"
+
+run_mk_case "user override beats feature export and options" \
+	"$tmpdir/user.mk" \
+	"$tmpdir/dropbear.mk" \
+	"$tmpdir/plymouth.mk"

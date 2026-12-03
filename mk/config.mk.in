@@ -145,6 +145,7 @@ BLACKLIST_MODULES	?=
 PUT_DIRS  ?=
 PUT_FILES ?=
 PUT_PROGS ?=
+INITRD_MOUNTS ?=
 
 #
 # Variables allow to ignore some dependencies from ELF_DLOPEN_METADATA by

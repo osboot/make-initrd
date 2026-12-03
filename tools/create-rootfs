@@ -333,7 +333,7 @@ mkdir -p -- {,home/}root
 mkdir_save_symlinks \
 	{dev,mnt,run,proc,sys,tmp,{,usr/}{,s}bin,{,usr/}{share,lib{,32,x32,64}},var/{cache,lock/subsys,log,run}} \
 	lib/{modules,udev,initrd/{all,kmodules,post,pre}} \
-	etc/{{initrd,modprobe.d,sysconfig},udev/rules.d} \
+	etc/{{initrd/fstab.d,modprobe.d,sysconfig},udev/rules.d} \
 	.initrd/{killall,uevent/events,uevent/queues/udev/.tmp} \
 	"${KERNEL_MODULES_DIR#/}" \
 	#
