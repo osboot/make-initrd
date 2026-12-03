@@ -55,40 +55,54 @@ in_list()
 
 gen_fstab()
 {
-	local i dev path str ndev ro fstab userdef_mounts
+	local i dev path str ndev ro conf fstype opts rest line
+	local fstab legacy_initrd_mounts initrd_targets initrd_lines
+	local fstab_file="${FSTAB_FILE:-/etc/fstab}"
+	local fstab_dir="${FSTAB_DIR:-/etc/fstab.d}"
+	local initrd_fstab="${INITRD_FSTAB:-/etc/initrd/fstab}"
+	local initrd_fstab_dir="${INITRD_FSTAB_DIR:-/etc/initrd/fstab.d}"
 
-	userdef_mounts=()
+	set_initrd_entry()
+	{
+		local e_target="$1" e_line="$2" idx
+		for (( idx=0; idx < ${#initrd_targets[@]}; idx++ )); do
+			if [ "${initrd_targets[$idx]}" = "$e_target" ]; then
+				initrd_lines[$idx]="$e_line"
+				return 0
+			fi
+		done
+		initrd_targets+=("$e_target")
+		initrd_lines+=("$e_line")
+	}
+
+	legacy_initrd_mounts=()
 	fstab=("")
 
-	for conf in /etc/fstab /etc/fstab.d/*.conf; do
+	for conf in "$fstab_file" "$fstab_dir"/*.conf; do
 		[ -s "$conf" ] ||
 			continue
 
-		while read -r dev path str; do
+		while read -r dev path str || [ -n "${dev-}" ]; do
 			[ -n "${dev##\#*}" ] && [ -z "${path##/*}" ] ||
 				continue
 
-			i="${#fstab[@]}"
+			convert_dev ndev "$dev"
 
 			case "$path" in
 				/)
-					i=0
-					path="$rootmnt"
+					fstab[0]="$ndev $rootmnt $str"
 					;;
 				/proc|/proc/*|/dev|/dev/*|/.initrd|/.initrd/*)
 					continue
 					;;
 				/run|/sys)
-					userdef_mounts+=("$path")
+					legacy_initrd_mounts+=("$ndev $path $str")
 					;;
 				/*)
-					path="$rootmnt$path"
+					i="${#fstab[@]}"
+					fstab[$i]="$ndev $rootmnt$path $str"
 					;;
 			esac
-
-			convert_dev ndev "$dev"
-
-			fstab[$i]="$ndev $path $str"
 		done < "$conf"
 	done
 
@@ -105,27 +119,53 @@ gen_fstab()
 	[ -n "${fstab[0]-}" ] || [ -z "${DEBUG-}" ] ||
 		echo "Root device unspecified." >&2
 
-	if grep -qsw devtmpfs /proc/filesystems; then
-		fstab+=("udevfs /dev devtmpfs mode=755,size=5m 0 0")
-	elif grep -qsw tmpfs /proc/filesystems; then
-		fstab+=("udevfs /dev tmpfs mode=755,size=5m 0 0")
+	if [ -n "${fstab[0]-}" ]; then
+		printf '%s\n' "${fstab[@]}" > "$fstab_file"
+	elif [ "${#fstab[@]}" -gt 1 ]; then
+		printf '%s\n' "${fstab[@]:1}" > "$fstab_file"
 	else
-		echo "devtmpfs and tmpfs are not supported by the kernel." >&2
+		: > "$fstab_file"
 	fi
 
-	in_list /run "${userdef_mounts[@]}" ||
-		fstab+=("runfs /run tmpfs mode=755 0 0")
+	initrd_targets=()
+	initrd_lines=()
 
-	in_list /sys "${userdef_mounts[@]}" ||
-		fstab+=("sysfs /sys sysfs nodev,noexec,nosuid 0 0")
+	for conf in "$initrd_fstab_dir"/*.conf; do
+		[ -s "$conf" ] ||
+			continue
 
-	modprobe -q fs-efivarfs >/dev/null 2>&1 ||:
+		while read -r dev path str || [ -n "${dev-}" ]; do
+			[ -n "${dev-}" ] && [ -n "${dev##\#*}" ] && [ -n "${path-}" ] && [ -z "${path##/*}" ] ||
+				continue
 
-	if grep -qsw efivarfs /proc/filesystems; then
-		fstab+=("efivarfs /sys/firmware/efi/efivars efivarfs rw,nosuid,nodev,noexec,relatime 0 0")
-	fi
+			convert_dev ndev "$dev"
+			set_initrd_entry "$path" "$ndev $path $str"
+		done < "$conf"
+	done
 
-	printf '%s\n' "${fstab[@]}" > /etc/fstab
+	for line in ${legacy_initrd_mounts[@]+"${legacy_initrd_mounts[@]}"}; do
+		read -r dev path fstype opts rest <<< "$line"
+		opts="${opts:-defaults}"
+		if [ "$path" = '/run' ]; then
+			case ",$opts," in
+				*,x-initrd.export,*|*,x-initrd.noexport,*) ;;
+				*) opts="$opts,x-initrd.export" ;;
+			esac
+		fi
+		set_initrd_entry "$path" "$dev $path $fstype $opts ${rest:-0 0}"
+	done
+
+	in_list /dev ${initrd_targets[@]+"${initrd_targets[@]}"} ||
+		set_initrd_entry /dev "udevfs /dev devtmpfs mode=755,size=5m,x-initrd.fallback=tmpfs,x-initrd.export 0 0"
+
+	in_list /run ${initrd_targets[@]+"${initrd_targets[@]}"} ||
+		set_initrd_entry /run "runfs /run tmpfs mode=755,x-initrd.export 0 0"
+
+	in_list /sys ${initrd_targets[@]+"${initrd_targets[@]}"} ||
+		set_initrd_entry /sys "sysfs /sys sysfs nodev,noexec,nosuid 0 0"
+
+	mkdir -p -- "${initrd_fstab%/*}"
+	printf '%s\n' "${initrd_lines[@]}" > "$initrd_fstab"
 }
 
 . initrd-sh-functions

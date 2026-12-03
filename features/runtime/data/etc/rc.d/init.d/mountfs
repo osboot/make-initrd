@@ -14,6 +14,7 @@
 
 . /.initrd/initenv
 . /etc/init.d/template
+. mount-sh-functions
 
 InitDevFs()
 {
@@ -45,16 +46,22 @@ InitDevFs()
 	EOF
 }
 
+_mount_action()
+{
+	action_shell "Mounting filesystem [$1]:" initrd_mount "$1"
+}
+
 MountVirtualFs()
 {
 	InitDevFs
 
-	for dir in /dev /run /sys /sys/firmware/efi/efivars; do
-		[ ! -d "$dir" ] || ! dir=$(findmnt -nso TARGET "$dir") ||
-			action "Mounting filesystem [$dir]:"  mount "$dir"
-	done
+	if initrd_mount_defined /dev && ! mountpoint -q /dev; then
+		_mount_action /dev
+	fi
 
 	InitDevFs
+
+	initrd_mount_all _mount_action
 
 	mkdir -p /run/lock/subsys /run/user /run/udev /run/systemd
 
@@ -64,13 +71,19 @@ MountVirtualFs()
 	touch "$LOCKFILE"
 }
 
+_move_action()
+{
+	action "Moving filesystem [$1]:" mount --move "$1" "$2"
+}
+
+_umount_action()
+{
+	action_shell "Unmounting filesystem [$1]:" initrd_umount "$1"
+}
+
 MoveFilesystems()
 {
-	local n
-	for n in dev run ${EXPORT_FS-}; do
-		[ ! -d "$rootmnt/$n" ] || ! mountpoint -q "/$n" ||
-			action "Moving filesystem [/$n]:" mount --move "/$n" "$rootmnt/$n"
-	done
+	initrd_export_mounts "$rootmnt" _move_action _umount_action
 }
 
 UnmountFilesystems()

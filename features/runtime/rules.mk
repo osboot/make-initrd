@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-PHONY += create
+PHONY += create runtime-fstab
+
+INITRD_MOUNTS += dev run sys efivars
 
 PUT_FEATURE_PROGS += \
 	blkid cat chmod chroot cp depmod dmesg findmnt grep kill killall5 ln \
@@ -17,3 +19,9 @@ create:
 	@$(VMSG) "Creating rootfs ..."
 	@mkdir -m 755 -p $(verbose3) -- $(ROOTDIR)
 	@$(TOOLSDIR)/create-rootfs
+
+runtime-fstab: create
+	@$(VMSG) "Generating initrd fstab..."
+	@$(FEATURESDIR)/runtime/bin/create-initrd-fstab
+
+pack: runtime-fstab
