@@ -222,22 +222,20 @@ logvol()
 		verbose "creating logical volume '$name' in '$vgname' volume group"
 		lvm lvcreate "$@" "$vgname" --activate n --name "$name" &&
 			lvm vgscan &&
-			lvm vgchange -ay --noudevsync &&
-			lvm vgmknodes ||
+			lvm vgchange -ay --noudevsync "$vgname" &&
+			ks_udev_settle &&
+			{ [ -b "/dev/$partdev" ] || lvm vgmknodes "$vgname"; } ||
 			ret=1
 	elif [ -n "$resize" ]; then
 		verbose "increasing logical volume /dev/$partdev"
-		lvm lvextend "$@" "/dev/$partdev" ||
+		lvm lvextend "$@" "/dev/$partdev" &&
+			ks_udev_settle ||
 			ret=1
 	fi
 
 	if [ "$ret" = 1 ]; then
 		message "unable to handle logical volume: /dev/$partdev"
 		return 1
-	fi
-
-	if [ -z "$useexisting" ] || [ -n "$resize" ]; then
-		ks_udev_settle
 	fi
 
 	ks_add_umount_hook ks_lvm_umount "$vgname"

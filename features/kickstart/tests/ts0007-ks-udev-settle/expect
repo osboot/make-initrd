@@ -59,9 +59,9 @@ VERBOSE: creating ext4 filesystem on /dev/vg0/root
 subtest_rc=0
 lvm lvcreate --size 1G vg0 --activate n --name root
 lvm vgscan
-lvm vgchange -ay --noudevsync
-lvm vgmknodes
+lvm vgchange -ay --noudevsync vg0
 udevadm settle --timeout=3
+lvm vgmknodes vg0
 wipefs -qfa /dev/vg0/root
 mkfs.ext4 -q /dev/vg0/root
 udevadm settle --timeout=3
