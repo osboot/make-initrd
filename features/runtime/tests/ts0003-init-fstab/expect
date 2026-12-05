@@ -1,0 +1,9 @@
+=== target /etc/fstab ===
+/dev/sda1 /root ext4 ro,ro 1 1
+/dev/sda2 /root/var ext4 defaults 0 2
+=== /etc/initrd/fstab ===
+udevfs /dev devtmpfs mode=755,size=5m,x-initrd.fallback=tmpfs,x-initrd.export 0 0
+tmpfs /run tmpfs mode=755,size=10m,x-initrd.export 0 0
+sysfs /sys sysfs nodev,noexec,nosuid,x-initrd.noexport 0 0
+devpts /dev/pts devpts gid=5,mode=600,ptmxmode=000,x-initrd.mkdir=0755,x-initrd.noexport 0 0
+rc=0

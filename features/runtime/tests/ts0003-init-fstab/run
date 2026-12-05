@@ -1,0 +1,55 @@
+#!/bin/bash -eu
+
+tmpdir="$(mktemp -d)"
+trap 'rm -rf -- "$tmpdir"' EXIT
+
+mkdir -p "$tmpdir/etc/fstab.d" "$tmpdir/etc/initrd/fstab.d"
+
+export FSTAB_FILE="$tmpdir/etc/fstab"
+export FSTAB_DIR="$tmpdir/etc/fstab.d"
+export INITRD_FSTAB="$tmpdir/etc/initrd/fstab"
+export INITRD_FSTAB_DIR="$tmpdir/etc/initrd/fstab.d"
+
+export rootmnt='/root'
+export ROOT='/dev/sda1'
+export ROOTFLAGS='ro'
+export ROOTFSTYPE='ext4'
+export READONLY=1
+export DEBUG=
+
+in_list()
+{
+	local elem="$1"; shift
+	while [ "$#" -gt 0 ]; do
+		[ "$elem" != "$1" ] || return 0
+		shift
+	done
+	return 1
+}
+
+# Load convert_dev and gen_fstab directly from init.d/fstab
+eval "$(sed -n '/^convert_dev()/,/^}/p; /^gen_fstab()/,/^}/p' "$PWD/features/runtime/data/etc/rc.d/init.d/fstab")"
+
+cat > "$FSTAB_FILE" <<'EOF'
+/dev/sda2 /var ext4 defaults 0 2
+devpts /dev/pts devpts gid=99 0 0
+tmpfs /run tmpfs mode=755,size=10m 0 0
+EOF
+
+cat > "$INITRD_FSTAB_DIR/00-runtime.conf" <<'EOF'
+udevfs /dev devtmpfs mode=755,size=5m,x-initrd.fallback=tmpfs,x-initrd.export 0 0
+runfs /run tmpfs mode=755,x-initrd.export 0 0
+sysfs /sys sysfs nodev,noexec,nosuid,x-initrd.noexport 0 0
+devpts /dev/pts devpts gid=42,mode=620,x-initrd.mkdir=0755,x-initrd.export 0 0
+EOF
+
+cat > "$INITRD_FSTAB_DIR/90-local.conf" <<'EOF'
+devpts /dev/pts devpts gid=5,mode=600,ptmxmode=000,x-initrd.mkdir=0755,x-initrd.noexport 0 0
+EOF
+
+gen_fstab
+
+echo "=== target /etc/fstab ==="
+cat "$FSTAB_FILE"
+echo "=== /etc/initrd/fstab ==="
+cat "$INITRD_FSTAB"

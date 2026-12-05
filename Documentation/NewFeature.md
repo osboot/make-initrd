@@ -83,6 +83,20 @@ PUT_FEATURE_PROGS += $(MDADM_PROGS)
 All binary utilities will be copied along with a libraries with which they are
 linked.
 
+### Initramfs mounts
+
+If a feature needs a virtual filesystem mounted during early boot (for example
+`/dev/pts`), opt into or declare it using `INITRD_MOUNTS` and `RD_MNT_*_<name>`
+instead of calling `mount` manually in init scripts:
+
+```make
+INITRD_MOUNTS += devpts
+RD_MNT_EXPORT_devpts ?= yes
+```
+
+See [initramfs mounts](InitramfsMounts.md) for all variables, `x-initrd.*`
+options, and the `mount-sh-functions` shell library.
+
 ### guess/
 
 The `guess/` directory contains autodetection logic for the feature. A feature can

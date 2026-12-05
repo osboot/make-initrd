@@ -1,3 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+INITRD_MOUNTS += devpts
+
 PUT_FEATURE_DIRS  += $(DROPBEAR_DATADIR)
 PUT_FEATURE_PROGS += $(DROPBEAR_PROGS)

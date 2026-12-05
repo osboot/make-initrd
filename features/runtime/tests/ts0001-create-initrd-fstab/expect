@@ -1,0 +1,15 @@
+=== default runtime mounts ===
+udevfs /dev devtmpfs mode=755,size=5m,x-initrd.fallback=tmpfs,x-initrd.export 0 0
+runfs /run tmpfs mode=755,x-initrd.export 0 0
+sysfs /sys sysfs nodev,noexec,nosuid,x-initrd.noexport 0 0
+efivarfs /sys/firmware/efi/efivars efivarfs rw,nosuid,nodev,noexec,relatime,nofail,x-initrd.modprobe=fs-efivarfs,x-initrd.noexport 0 0
+=== dropbear only (synthesized tty gid=42, noexport) ===
+devpts /dev/pts devpts rw,nosuid,noexec,relatime,mode=620,ptmxmode=000,gid=42,x-initrd.mkdir=0755,x-initrd.noexport 0 0
+=== dropbear + plymouth (export) ===
+devpts /dev/pts devpts rw,nosuid,noexec,relatime,mode=620,ptmxmode=000,gid=42,x-initrd.mkdir=0755,x-initrd.export 0 0
+=== host fstab devpts with symbolic gid=tty ===
+devpts /dev/pts devpts gid=42,mode=600,x-initrd.mkdir=0755,x-initrd.export 0 0
+=== user override beats feature export and options ===
+customfs /custom tmpfs size=2m,x-initrd.mkdir=0750,x-initrd.noexport 0 0
+devpts /dev/pts devpts gid=7,mode=620,ptmxmode=000,x-initrd.mkdir=0755,x-initrd.noexport 0 0
+rc=0

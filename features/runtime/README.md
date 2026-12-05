@@ -12,3 +12,4 @@ provides init, services, and other basic components.
 - The article about [runtime](../../Documentation/BootInitramfs.md).
 - The article about [boot parameters](../../Documentation/BootParameters.md).
 - About [initramfs services](../../Documentation/InitramfsServices.md).
+- About [initramfs mounts](../../Documentation/InitramfsMounts.md).
