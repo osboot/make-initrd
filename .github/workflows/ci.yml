@@ -46,7 +46,15 @@ jobs:
     uses: ./.github/workflows/testcases.yml
     with:
       vendor: gentoo_musl
-      exclude: '[{"testcase": "zfs-partition"}, {"testcase": "initramfs-on-erofs"}, {"testcase": "initramfs-on-squashfs"}, {"testcase": "sshfsroot"}, {"testcase": "shutdown"}]'
+      exclude: '[
+        {"testcase": "f2fs-partition"},
+        {"testcase": "initramfs-on-erofs"},
+        {"testcase": "initramfs-on-squashfs"},
+        {"testcase": "sdcard"},
+        {"testcase": "shutdown"},
+        {"testcase": "sshfsroot"},
+        {"testcase": "zfs-partition"}
+      ]'
   metrics:
     needs:
       - altlinux

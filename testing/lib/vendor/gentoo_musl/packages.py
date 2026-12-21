@@ -24,6 +24,7 @@ def get_packages() -> PackageSet:
             "app-arch/zstd", "dev-libs/json-c", "app-arch/lz4", "sys-devel/binutils",
         ),
         make_initrd_devel=(
+            "sys-kernel/linux-headers", "dev-build/autoconf", "dev-build/libtool",
             "app-alternatives/cpio", "app-arch/tar", "dev-build/make",
             "dev-libs/elfutils", "net-libs/libtirpc", "sys-apps/coreutils",
             "sys-apps/shadow", "sys-apps/findutils", "sys-apps/grep", "sys-apps/kmod",
@@ -45,7 +46,6 @@ def get_packages() -> PackageSet:
             "sys-fs/dosfstools", "sys-fs/cryptsetup", "sys-fs/lvm2", "sys-fs/mdadm",
             "sys-apps/util-linux", "net-misc/rsync", "net-misc/wget", "app-arch/unzip",
             "app-arch/tar", "app-arch/cpio", "app-admin/pwgen", "app-arch/zstd",
-            "sys-fs/f2fs-tools",
         ),
         sshfs_service=(
             "net-fs/sshfs", "sys-apps/iproute2", "net-misc/openssh", "sys-apps/busybox",
