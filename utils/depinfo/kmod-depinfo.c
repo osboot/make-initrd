@@ -7,7 +7,6 @@
 #include <sys/mman.h>
 #include <sys/param.h>
 #include <sys/utsname.h>
-#include <sys/queue.h>
 #include <search.h>
 
 #include <stdio.h>
@@ -25,6 +24,7 @@
 #include <err.h>
 
 #include "cleanup.h"
+#include "list.h"
 #include "temp_failure_retry.h"
 
 DEFINE_FREE(kmod_unref, struct kmod_ctx *, if (_t) kmod_unref(_t))
@@ -62,24 +62,20 @@ static int use_blacklist = 0;
 
 struct string_entry {
 	char *str;
-	STAILQ_ENTRY(string_entry) entries;
+	struct list_head entries;
 };
-
-STAILQ_HEAD(string_head, string_entry);
 
 struct kernel_builtin {
 	char *name;
-	struct string_head aliases;
-	struct string_head firmware;
+	struct list_head aliases;
+	struct list_head firmware;
 	int tracked;
 
-	STAILQ_ENTRY(kernel_builtin) alias_entries;
+	struct list_head alias_entries;
 };
 
-STAILQ_HEAD(kernel_builtin_head, kernel_builtin);
-
 static void *kbuiltin_tree = NULL;
-static struct kernel_builtin_head kbuiltin_with_aliases = STAILQ_HEAD_INITIALIZER(kbuiltin_with_aliases);
+static LIST_HEAD(kbuiltin_with_aliases);
 
 static int
 compare_kernel_builtin(const void *pa, const void *pb)
@@ -107,8 +103,8 @@ find_kernel_builtin(const char *str)
 		return *(struct kernel_builtin **)res;
 
 	// Second we are looking for a match in aliases.
-	STAILQ_FOREACH(b, &kbuiltin_with_aliases, alias_entries) {
-		STAILQ_FOREACH(e, &b->aliases, entries) {
+	list_for_each_entry(b, &kbuiltin_with_aliases, alias_entries) {
+		list_for_each_entry(e, &b->aliases, entries) {
 			if (!fnmatch(e->str, str, FNM_NOESCAPE))
 				return b;
 		}
@@ -136,8 +132,9 @@ append_kernel_builtin(const char *name)
 	if (!b->name)
 		errx(EXIT_FAILURE, "memory allocation failed");
 
-	STAILQ_INIT(&b->aliases);
-	STAILQ_INIT(&b->firmware);
+	INIT_LIST_HEAD(&b->aliases);
+	INIT_LIST_HEAD(&b->firmware);
+	INIT_LIST_HEAD(&b->alias_entries);
 	b->tracked = 0;
 
 	res = tsearch(b, &kbuiltin_tree, compare_kernel_builtin);
@@ -151,7 +148,7 @@ append_kernel_builtin(const char *name)
 }
 
 static void
-append_string_entry(struct string_head *head, const char *str)
+append_string_entry(struct list_head *head, const char *str)
 {
 	struct string_entry *e;
 
@@ -166,25 +163,28 @@ append_string_entry(struct string_head *head, const char *str)
 	if (!e->str)
 		errx(EXIT_FAILURE, "memory allocation failed");
 
-	STAILQ_INSERT_TAIL(head, e, entries);
+	list_add_tail(&e->entries, head);
 }
 
 static void
 append_kernel_builtin_alias(struct kernel_builtin *b, const char *alias)
 {
-	if (STAILQ_EMPTY(&b->aliases))
-		STAILQ_INSERT_TAIL(&kbuiltin_with_aliases, b, alias_entries);
+	if (!alias || !*alias)
+		return;
+
+	if (list_empty(&b->aliases))
+		list_add_tail(&b->alias_entries, &kbuiltin_with_aliases);
 
 	append_string_entry(&b->aliases, alias);
 }
 
 static void
-free_string_list(struct string_head *head)
+free_string_list(struct list_head *head)
 {
-	struct string_entry *e;
+	struct string_entry *e, *tmp;
 
-	while ((e = STAILQ_FIRST(head)) != NULL) {
-		STAILQ_REMOVE_HEAD(head, entries);
+	list_for_each_entry_safe(e, tmp, head, entries) {
+		list_del(&e->entries);
 		free(e->str);
 		free(e);
 	}
@@ -206,7 +206,7 @@ free_kernel_builtin(void)
 {
 	tdestroy(kbuiltin_tree, free_kernel_builtin_node);
 	kbuiltin_tree = NULL;
-	STAILQ_INIT(&kbuiltin_with_aliases);
+	INIT_LIST_HEAD(&kbuiltin_with_aliases);
 }
 
 static int
@@ -426,7 +426,7 @@ process_builtin(const char *name)
 	}
 
 	if ((opts & SHOW_FIRMWARE) && b) {
-		STAILQ_FOREACH(e, &b->firmware, entries)
+		list_for_each_entry(e, &b->firmware, entries)
 			process_firmware(e->str);
 	}
 
